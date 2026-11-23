@@ -148,5 +148,170 @@ void lcd_step(void)
      *     panne : image_invalider().
      * Indice : mémoriser où la recherche s'est arrêtée évite de reparcourir
      * les 32 caractères à chaque tick.                                         */
-    (void)t_phase;
+	uint8_t d[2];
+
+	    /*init*/
+	    if(phase != LCD_PRET)
+	    {
+	        if(phase == LCD_ATTENTE)
+	        {
+	            if((ticks_ms - t_phase) < LCD_DEMARRAGE_MS)
+	            {
+	                return;
+	            }
+
+	            phase = LCD_FONCTION;
+	        }
+
+	        switch(phase)
+	        {
+	        case LCD_FONCTION:
+	            d[0] = 0x80;
+	            d[1] = 0x28;
+
+	            if(i2c_ecrire(I2C_ADR_LCD, d, 2u) == I2C_OK)
+	            {
+	                phase = LCD_ALLUMAGE;
+	                echecs = 0;
+	            }
+	            else
+	            {
+	                echecs++;
+	            }
+	            return;
+
+	        case LCD_ALLUMAGE:
+	            d[0] = 0x80;
+	            d[1] = 0x0C;
+
+	            if(i2c_ecrire(I2C_ADR_LCD, d, 2u) == I2C_OK)
+	            {
+	                phase = LCD_EFFACEMENT;
+	                echecs = 0;
+	            }
+	            else
+	            {
+	                echecs++;
+	            }
+	            return;
+
+	        case LCD_EFFACEMENT:
+	            d[0] = 0x80;
+	            d[1] = 0x01;
+
+	            if(i2c_ecrire(I2C_ADR_LCD, d, 2u) == I2C_OK)
+	            {
+	                t_phase = ticks_ms;
+	                phase = LCD_MODE;
+	                echecs = 0;
+	            }
+	            else
+	            {
+	                echecs++;
+	            }
+	            return;
+
+	        case LCD_MODE:
+
+	            if((ticks_ms - t_phase) < 2u)
+	            {
+	                return;
+	            }
+
+	            d[0] = 0x80;
+	            d[1] = 0x06;
+
+	            if(i2c_ecrire(I2C_ADR_LCD, d, 2u) == I2C_OK)
+	            {
+	                image_invalider();
+	                phase = LCD_PRET;
+	                echecs = 0;
+	            }
+	            else
+	            {
+	                echecs++;
+	            }
+	            return;
+
+	        default:
+	            break;
+	        }
+	    }
+
+	    /*couleur*/
+	    for(uint32_t i = 0; i < 3u; i++)
+	    {
+	        if(!rvb_connu[i] || rvb_montre[i] != rvb_voulu[i])
+	        {
+	            d[0] = (uint8_t)(i + 1u);
+	            d[1] = rvb_voulu[i];
+
+	            if(i2c_ecrire(I2C_ADR_RVB, d, 2u) == I2C_OK)
+	            {
+	                rvb_montre[i] = rvb_voulu[i];
+	                rvb_connu[i] = 1u;
+	                echecs = 0;
+	            }
+	            else
+	            {
+	                echecs++;
+	            }
+
+	            return;
+	        }
+	    }
+
+	    /*caractère différent */
+	    for(uint32_t l = 0; l < LCD_LIGNES; l++)
+	    {
+	        for(uint32_t c = 0; c < LCD_COLONNES; c++)
+	        {
+	            if(montre[l][c] != voulu[l][c])
+	            {
+	                uint32_t pos = l * LCD_COLONNES + c;
+
+	                if(curseur != pos)
+	                {
+	                    d[0] = 0x80;
+	                    d[1] = (uint8_t)(0x80 | (c + 0x40u * l));
+
+	                    if(i2c_ecrire(I2C_ADR_LCD, d, 2u) == I2C_OK)
+	                    {
+	                        curseur = pos;
+	                        echecs = 0;
+	                    }
+	                    else
+	                    {
+	                        echecs++;
+	                    }
+
+	                    return;
+	                }
+
+	                d[0] = 0x40;
+	                d[1] = voulu[l][c];
+
+	                if(i2c_ecrire(I2C_ADR_LCD, d, 2u) == I2C_OK)
+	                {
+	                    montre[l][c] = voulu[l][c];
+	                    echecs = 0;
+
+	                    if(c + 1u < LCD_COLONNES)
+	                    {
+	                        curseur++;
+	                    }
+	                    else
+	                    {
+	                        curseur = CURSEUR_INCONNU;
+	                    }
+	                }
+	                else
+	                {
+	                    echecs++;
+	                }
+
+	                return;
+	            }
+	        }
+	    }
 }
