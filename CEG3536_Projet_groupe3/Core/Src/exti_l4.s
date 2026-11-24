@@ -101,7 +101,7 @@ exti_l4_init:
     /*5.		   */
     ldr     r1, [r0, #EXTI_IMR1]
     orr     r1, r1, r2
-    /*orr     r1, r1, r3*/ /*à réactiver quand EXTI6_IRQHandler existe*/
+    orr     r1, r1, r3 /*à réactiver quand EXTI6_IRQHandler existe*/
     str     r1, [r0, #EXTI_IMR1]
     /*6.		   */
 
@@ -153,3 +153,17 @@ efface:
     dsb
     bx      lr
     .size   EXTI9_IRQHandler, .-EXTI9_IRQHandler
+
+    .global EXTI6_IRQHandler
+    .type   EXTI6_IRQHandler, %function
+EXTI6_IRQHandler:
+    ldr     r0, =thi_flag
+    movs    r1, #1
+    str     r1, [r0]                    /* thi_flag = 1 */
+    ldr     r0, =EXTI_BASE
+    ldr     r1, =EXTI_LIGNE6
+    str     r1, [r0, #EXTI_RPR1]        /* efface la requête (montant) */
+    str     r1, [r0, #EXTI_FPR1]        /* efface la requête (descendant) */
+    dsb
+    bx      lr
+    .size   EXTI6_IRQHandler, .-EXTI6_IRQHandler
