@@ -104,7 +104,7 @@ bool l4a_tp_lire(uint16_t *etat12)
     uint8_t d[2];
 
     if (i2c_ecrire_lire(p->adresse, &reg, 1u, d, 2u) != I2C_OK) {
-        return false;
+    	return false;
     }
     *etat12 = (uint16_t)(((uint32_t)d[p->rang] | ((uint32_t)d[1u - p->rang] << 8)) & 0x0FFFu);
     return true;

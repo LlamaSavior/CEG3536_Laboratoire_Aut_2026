@@ -19,6 +19,14 @@
 #include "telem.h"
 #include "fsm.h"
 #include "bench_l3a.h"
+#include "lab4.h"
+#include "i2c.h"
+#include "ioexp.h"
+#include "spi.h"
+#include "touchpad.h"
+#include "lcd.h"
+#include "env.h"
+#include "tableau.h"
 
 /* tampon DMA : ADC_N_MOY échantillons par voie, entrelacés IN1, IN2, ... */
 static volatile uint16_t tampon_adc[ADC_N_VOIES * ADC_N_MOY];
@@ -26,6 +34,20 @@ static acq_t acq_pot;      /* potentiomètre : 0..100 %                        *
 static acq_t acq_temp;     /* température : dixièmes de degré Celsius         */
 
 volatile uint32_t compteur_pas;          /* passages dans la boucle (watch)    */
+
+/* Expandeurs I2C */
+static ioexp_t x_del;
+static ioexp_t x_commut;
+
+/* Balayage du bus */
+static uint8_t adresses_i2c[8];
+static uint32_t nb_adresses_i2c = 0u;
+
+/* Gestion périodique des commutateurs */
+static uint32_t periode_commut = 0u;
+
+/* Image des DEL */
+static uint8_t image_del_precedente = 0xFFu;
 
 void SystemInit(void)
 {
@@ -75,6 +97,25 @@ int main(void)
              -10000, -TEMP_PENTE_UV_PAR_C,
              TEMP_C10_REF + (TEMP_MV_REF * 10000) / (-TEMP_PENTE_UV_PAR_C));
     telem_init(TELEM_BAUDS);
+    /* Initialisation des périphériques du Lab 4 */
+    i2c_init();
+    spi_init();
+    exti_l4_init();
+
+    /* Balayage du bus I2C */
+    nb_adresses_i2c = i2c_scan(adresses_i2c, 8u);
+
+    /* Initialisation des expandeurs */
+    ioexp_init(&x_del, I2C_ADR_DEL);
+    ioexp_init(&x_commut, I2C_ADR_COMMUT);
+    ioexp_ecrire(&x_commut, 0xFFu);
+    ioexp_ecrire(&x_del, 0xFFu);
+
+    /* Initialisation des autres périphériques */
+    tp_init();
+    lcd_init();
+    tableau_init();
+    env_init();
     fsm_init();
     telem_entete();
 
@@ -85,6 +126,9 @@ int main(void)
         tick_1ms = 0u;
         compteur_pas++;
         uint32_t t = ticks_ms;
+
+        tableau_step();
+        env_step();
 
         /* --- producteurs d'événements --- */
         if (button_pressed(BTN_USER))  { evq_push(EV_USER, 0u, t); }
@@ -134,6 +178,27 @@ int main(void)
             reponse_u32("A,temp_brut=", acq_brut(&acq_temp));
             reponse_u32("A,temp_mv=", acq_mv(&acq_temp));
             reponse_u32("A,tours_dma=", adc_dma_tours());
+        }
+
+        /* --- Répartiteur du bus I2C : un seul demandeur par tick --- */
+
+        if (thi_flag)
+        {
+            /* Lecture TouchPad prioritaire */
+        }
+        else if (++periode_commut >= COMMUT_PERIODE_MS)
+        {
+            periode_commut = 0u;
+
+            /* Lecture commutateurs et anti-rebond */
+        }
+        else if (tableau_image_del() != image_del_precedente)
+        {
+            /* Mise à jour des DEL externes */
+        }
+        else
+        {
+            lcd_step();
         }
 
         /* --- consommateur : machine à états --- */
