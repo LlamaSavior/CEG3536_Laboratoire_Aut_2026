@@ -1,6 +1,6 @@
 # JOURNAL.md — Journal d'équipe, CEG 3536, projet final (automne 2026)
 
-Équipe : `<NomA>` et `<NomB>` — Section : `A01 / A02` — Dépôt Git : `<adresse>`
+Équipe : `Nicolas` et `Dounia` — Section : `A02` — Dépôt Git : `https://github.com/LlamaSavior/CEG3536_Laboratoire_Aut_2026`
 — Variante L4-A attribuée : `<0 à 3>` — Journal du laboratoire 3 : `JOURNAL_Lab3.md`
 
 # Partie I
@@ -9,9 +9,9 @@
 
 | Séance | Réalise | Valide | Pilote I²C écrit par chacun | Pilote SPI ou routine assembleur de chacun |
 |---|---|---|---|---|
-| Séance 1 | | | | |
-| Entre les séances | | | | |
-| Séance 2 | | | | |
+| Séance 1 | Nicolas | Dounia | | |
+| Entre les séances | Dounia | Nicolas | i2c | somme, exti_l4 |
+| Séance 2 | Nicolas | Dounia | | |
 
 ## Partie I — Calculs préalables
 
@@ -45,7 +45,7 @@ Table des touches (électrode → touche), relevée au débogueur :
 
 | Électrode | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Touche | | | | | | | | | | | | |
+| Touche | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 | 1024 | 2048 |
 
 ## Partie I — Essais hôte (E11)
 
@@ -73,23 +73,23 @@ Cas ajoutés à `tableau_test.c` (au-delà des 6 fournis) :
 
 ## Partie I — Journal des séances
 
-### Séance 1 — `<date>` — réalise : `<nom>` / valide : `<nom>`
-- Objectifs :
-- Fait :
+### Séance 1 — `17 novembre` — réalise : `Nicolas` / valide : `Dounia`
+- Objectifs : Diviser les taches pour démarer le codage
+- Fait : division des taches
 - Décisions (découpage, répartition du bus, format des lignes) :
 - Difficultés et solutions :
 - Mesures :
 - Validations Git :
 
 ### Entre les séances — travail sur hôte
-- Fait (tableau.c, test_tableau, fsm.c, lecture de l4a_defaut.c) :
+- Fait (tableau.c, test_tableau, fsm.c, lecture de l4a_defaut.c) : tous les fichiers ont été codés entre les séances
 - Validations Git :
 
-### Séance 2 — `<date>` — réalise : `<nom>` / valide : `<nom>`
-- Objectifs :
-- Fait :
+### Séance 2 — `24 novembre` — réalise : `Dounia` / valide : `Nicolas`
+- Objectifs : fixer les bugs et tester
+- Fait : résolution de certains bugs
 - Décisions :
-- Difficultés et solutions :
+- Difficultés et solutions : Om n'a pas réussi à corriger tous les bugs à temps et on n'a pas pu faire la démo
 - Mesures (capteur, PIR, télémétrie, L4-A) :
 - Validations Git :
 
@@ -127,11 +127,11 @@ Variante : `<n>` — validation Git de la version défectueuse : — de la versi
 
 | État | Événement (par priorité décroissante) | Condition | État suivant | Sorties (moteur, DEL, avertisseur, LCD) |
 |---|---|---|---|---|
-| ARRÊT | | | | |
-| MARCHE_AVANT | | | | |
-| MARCHE_ARRIÈRE | | | | |
-| ARRÊT_URGENCE | | | | |
-| ARRÊT_ÉVÉNEMENT | | | | |
+| ARRÊT | 1 | button user | MARCHE_AVANT ou MARCHE_ARRIÈRE | moteur stop, Del rouge |
+| MARCHE_AVANT | 1 | button user | ARRÊT | moteur avant, DEL Verte |
+| MARCHE_ARRIÈRE | 1 | button user | ARRÊT | moteur arrière, DEL Bleue |
+| ARRÊT_URGENCE | 3 | estop | ARRÊT | moteur stop, DEL rouge clignotante|
+| ARRÊT_ÉVÉNEMENT | 2 | button pressed | ARRÊT ou MARCHE_AVANT ou MARCHE_ARRIÈRE | |
 
 Priorités des interruptions (valeur, justification) : E-Stop — encodeur — SysTick — PIR — THI —
 
