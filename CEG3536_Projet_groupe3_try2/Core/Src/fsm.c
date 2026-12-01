@@ -34,9 +34,12 @@ static uint32_t cause;
 static uint32_t plafond_pct;
 static uint32_t drapeaux;
 
+static uint32_t limitation_sw3;
+static uint32_t limitation_env;
+
 static const uint8_t etat_vers_del[4]  = { LED_ROUGE, LED_VERTE, LED_BLEUE, LED_ROUGE };
-static const uint8_t etat_vers_dir[4]  = { MOTOR_ARRET, MOTOR_AVANT, MOTOR_ARRIERE, MOTOR_ARRET };
-static const uint8_t etat_vers_bips[4] = { 1u, 1u, 2u, 0u };
+static const uint8_t etat_vers_dir[5]  = { MOTOR_ARRET, MOTOR_AVANT, MOTOR_ARRIERE, MOTOR_ARRET, MOTOR_ARRET };
+static const uint8_t etat_vers_bips[5] = { 1u, 1u, 2u, 0u, 1u };
 
 static void entree_etat(uint32_t nouvel_etat)
 {
@@ -46,11 +49,29 @@ static void entree_etat(uint32_t nouvel_etat)
     rampe_compteur = 0u;
     (void)motor_set_dir(etat_vers_dir[nouvel_etat]);  /* accepté : CCR1 = 0   */
     if (nouvel_etat == ETAT_MARCHE_AVANT || nouvel_etat == ETAT_MARCHE_ARRIERE) {
-        consigne_pct = consigne_pot;            /* prise en compte au départ   */
+        consigne_pct = (consigne_pot > plafond_pct) ? plafond_pct: consigne_pot;            /* prise en compte au départ   */
     } else {
         consigne_pct = 0u;
     }
     buzzer_bip(etat_vers_bips[nouvel_etat]);
+}
+
+static void maj_limitation(void)
+{
+    if (limitation_sw3 || limitation_env) {
+        plafond_pct = LIMITATION_PCT;
+        drapeaux |= DRAPEAU_LIMITATION;
+    }
+    else {
+        plafond_pct = 100u;
+        drapeaux &= ~DRAPEAU_LIMITATION;
+    }
+
+    if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
+        consigne_pct = (consigne_pot > plafond_pct)
+                       ? plafond_pct
+                       : consigne_pot;
+    }
 }
 
 void fsm_init(void)
@@ -67,6 +88,9 @@ void fsm_init(void)
     cause = CAUSE_AUCUNE;
     plafond_pct = 100u;
     drapeaux = 0u;
+
+    limitation_sw3 = 0u;
+    limitation_env = 0u;
 
     (void)motor_set_dir(MOTOR_ARRET);
     etat = ETAT_ARRET;
@@ -100,6 +124,11 @@ void fsm_traiter(const evq_event_t *e)
             entree_etat(ETAT_ARRET);
         }
         /* ARRÊT_URGENCE : User ignoré (E9) */
+        else if (etat == ETAT_ARRET_EVENEMENT) {
+            drapeaux &= ~DRAPEAU_OBSTACLE;
+            cause = CAUSE_AUCUNE;
+            entree_etat(ETAT_ARRET);
+        }
         break;
 
     case EV_TOUCH:
@@ -117,7 +146,7 @@ void fsm_traiter(const evq_event_t *e)
     case EV_CONSIGNE:
         consigne_pot = (e->valeur > 100u) ? 100u : e->valeur;
         if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
-            consigne_pct = consigne_pot;        /* suivi en marche (E5)        */
+            consigne_pct = (consigne_pot > plafond_pct) ? plafond_pct: consigne_pot;        /* suivi en marche (E5)        */
         }
         break;
 
@@ -162,10 +191,10 @@ void fsm_traiter(const evq_event_t *e)
 
     case EV_COMMUT:
 
-        if(mode != MODE_AUTONOME)
+        /*if(mode != MODE_AUTONOME)
         {
             break;
-        }
+        }*/
 
         switch(e->valeur)
         {
@@ -182,8 +211,15 @@ void fsm_traiter(const evq_event_t *e)
             break;
 
         case SW_LIMITATION:
-            drapeaux |= DRAPEAU_LIMITATION;
-            plafond_pct = LIMITATION_PCT;
+            /* SW3 activé */
+            limitation_sw3 = 1u;
+            maj_limitation();
+            break;
+
+        case SW_LIMITATION + 8u:
+            /* SW3 désactivé */
+            limitation_sw3 = 0u;
+            maj_limitation();
             break;
 
         case SW_FIN:
@@ -205,17 +241,14 @@ void fsm_traiter(const evq_event_t *e)
 
         case EV_ENV:
 
-            if(e->valeur >= HUM_SEUIL_PCT)
-            {
-                drapeaux |= DRAPEAU_LIMITATION;
-                plafond_pct = LIMITATION_PCT;
+            if (e->valeur >= HUM_SEUIL_PCT) {
+                limitation_env = 1u;
             }
-            else if(e->valeur < (HUM_SEUIL_PCT - HUM_HYSTERESIS_PCT))
-            {
-            	drapeaux &= ~DRAPEAU_LIMITATION;
-                 plafond_pct = 100u;
+            else if (e->valeur < (HUM_SEUIL_PCT - HUM_HYSTERESIS_PCT)) {
+                limitation_env = 0u;
             }
 
+            maj_limitation();
             break;
 
         case EV_DEFAUT:
@@ -265,6 +298,9 @@ void fsm_sorties(void)
         led_set(clignote_phase ? LED_ROUGE : LED_AUCUNE);
     } else if (etat <= ETAT_MARCHE_ARRIERE) {
         led_set(etat_vers_del[etat]);
+    }
+    else if (etat == ETAT_ARRET_EVENEMENT) {
+        led_set(LED_ROUGE);
     }
     buzzer_step();
 }

@@ -36,6 +36,12 @@ static acq_t acq_temp;     /* température : dixièmes de degré Celsius        
 static ioexp_t x_del;
 static ioexp_t x_commut;
 
+static uint8_t commut_candidat = 0xFFu;
+static uint8_t commut_stable = 0xFFu;
+static uint32_t commut_changement_ms = 0u;
+static uint32_t periode_commut = 0u;
+static uint8_t commut_initialise = 0u;
+
 volatile uint32_t compteur_pas;          /* passages dans la boucle (watch)    */
 
 uint16_t tp_avant = 0u;
@@ -69,6 +75,8 @@ int main(void)
     int32_t  derniere_consigne = -1;
     evq_event_t e;
 
+    env_mesure_t mesure_env;
+
     /* couche assembleur (sorties en état sûr avant les interruptions) */
     gpio_init();
     buzzer_init();
@@ -98,6 +106,7 @@ int main(void)
 
     ioexp_init(&x_del, I2C_ADR_DEL);
     ioexp_init(&x_commut, I2C_ADR_COMMUT);
+    ioexp_ecrire(&x_commut, 0xFFu);
 
     tp_init();
     lcd_init();
@@ -113,6 +122,76 @@ int main(void)
         tick_1ms = 0u;
         compteur_pas++;
         uint32_t t = ticks_ms;
+
+        /* Mise à jour du capteur environnemental */
+        env_step();
+
+        /* Envoyer une nouvelle mesure d'humidité à la FSM */
+        if (env_mesure(&mesure_env) && mesure_env.valide) {
+            evq_push(EV_ENV, mesure_env.h_x10 / 10u, t);
+        }
+
+        /* Lecture des commutateurs toutes les 10 ms */
+        if (++periode_commut >= COMMUT_PERIODE_MS) {
+            periode_commut = 0u;
+
+            uint8_t lecture;
+
+            if (ioexp_lire(&x_commut, &lecture)) {
+
+                /* Première lecture : établir l'état initial */
+            	if (!commut_initialise) {
+            	    commut_candidat = lecture;
+            	    commut_stable = lecture;
+            	    commut_changement_ms = t;
+            	    commut_initialise = 1u;
+
+            	    /* SW3 est déjà activé au démarrage */
+            	    if ((lecture & (1u << (SW_LIMITATION - 1u))) == 0u) {
+            	        evq_push(EV_COMMUT, SW_LIMITATION, t);
+            	    }
+            	}
+
+                /* Un changement est détecté */
+                else if (lecture != commut_candidat) {
+                    commut_candidat = lecture;
+                    commut_changement_ms = t;
+                }
+
+                /* Le changement est stable depuis 30 ms */
+                else if ((commut_candidat != commut_stable) &&
+                         ((t - commut_changement_ms) >= COMMUT_ANTIREBOND_MS)) {
+
+                    uint8_t ancien = commut_stable;
+                    commut_stable = commut_candidat;
+
+                    /* Détecter les commutateurs qui viennent d'être activés */
+                    /* Détecter les changements des commutateurs */
+                    for (uint8_t i = 0u; i < 8u; i++) {
+                        uint8_t masque = (uint8_t)(1u << i);
+
+                    /* SW3 : détecter activation ET désactivation */
+                        if (i == (SW_LIMITATION - 1u)) {
+
+                            if ((ancien & masque) && !(commut_stable & masque)) {
+                                /* SW3 activé : passage de 1 à 0 */
+                                evq_push(EV_COMMUT, SW_LIMITATION, t);
+                            }
+                            else if (!(ancien & masque) && (commut_stable & masque)) {
+                                /* SW3 désactivé : passage de 0 à 1 */
+                                evq_push(EV_COMMUT, SW_LIMITATION + 8u, t);
+                            }
+
+
+                        /* Les autres commutateurs : comportement actuel */
+                        else if ((ancien & masque) && !(commut_stable & masque)) {
+                            evq_push(EV_COMMUT, i + 1u, t);
+                        }
+                    }
+                    }
+                }
+            }
+        }
 
         /* --- producteurs d'événements --- */
         if (button_pressed(BTN_USER))  { evq_push(EV_USER, 0u, t); }
