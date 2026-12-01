@@ -23,7 +23,7 @@ volatile uint32_t touch_enabled;
 volatile uint32_t compteur_transitions;
 volatile uint32_t consigne_pct;
 volatile uint32_t pwm_pct;
-
+volatile uint32_t val;
 static uint32_t consigne_pot;       /* dernière position du potentiomètre (%) */
 static uint32_t prochain_sens;      /* 0 : prochain départ en avant           */
 static uint32_t rampe_compteur, clignote_compteur, clignote_phase;
@@ -63,7 +63,9 @@ static void maj_limitation(void)
         drapeaux |= DRAPEAU_LIMITATION;
     }
     else {
-        plafond_pct = 100u;
+        if (plafond_pct >= 100){
+        	plafond_pct = 100u;
+        }
         drapeaux &= ~DRAPEAU_LIMITATION;
     }
 
@@ -151,11 +153,7 @@ void fsm_traiter(const evq_event_t *e)
         break;
 
     case EV_VITESSE:
-    	if (consigne_pct <= plafond_pct){
-    		expose.vitesse_rpm_q16 = enc_fronts_vers_rpm_q16(e->valeur);  /* E3 */
-    	} else{
-    		expose.vitesse_rpm_q16 = enc_fronts_vers_rpm_q16(plafond_pct);
-    	}
+    	expose.vitesse_rpm_q16 = enc_fronts_vers_rpm_q16(e->valeur);  /* E3 */
         expose.sens = sens_mesure;
         break;
 
@@ -163,19 +161,17 @@ void fsm_traiter(const evq_event_t *e)
         if (!touch_enabled || etat == ETAT_ARRET_URGENCE) {
             break;
         }
+        val = e->valeur;
         if (e->valeur == 0u) {
             plafond_pct = 100u;
-        } else if (e->valeur <= 9u){
-        	plafond_pct = e ->valeur * 10u;
-        } else if (e->valeur == 11u){
-        	if (mode == MODE_AUTONOME){
-        		mode = MODE_MANUEL;
-        	} else{
-        		mode = MODE_AUTONOME;
-        	}
-        } else{
-        	break;
+        } else if (e->valeur <= 9u) {
+            plafond_pct = e->valeur * 10u;
+        } else if (e->valeur == TOUCHE_NEXT) {
+            mode = (mode == MODE_AUTONOME) ? MODE_MANUEL : MODE_AUTONOME;
+        } else {
+            break;
         }
+
         buzzer_bip(1u);
         break;
 

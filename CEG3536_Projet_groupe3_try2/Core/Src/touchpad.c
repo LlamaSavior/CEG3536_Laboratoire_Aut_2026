@@ -30,7 +30,7 @@
  * qui monte dans l'état lu ; consigner la table dans JOURNAL.md).
  * Valeurs : 0 à 9, TOUCHE_FN, TOUCHE_NEXT ; -1 = électrode sans touche connue. */
 const int8_t tp_table[TP_N_ELECTRODES] = {
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
 };
 
 bool tp_init(void)
