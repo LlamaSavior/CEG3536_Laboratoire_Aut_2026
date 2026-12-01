@@ -68,9 +68,9 @@ static void maj_limitation(void)
     }
 
     if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
-        if (consigne_pct > plafond_pct) {
-            consigne_pct = plafond_pct;
-        }
+        consigne_pct = (consigne_pot > plafond_pct)
+                       ? plafond_pct
+                       : consigne_pot;
     }
 }
 
@@ -100,153 +100,173 @@ void fsm_init(void)
     fsm_sorties();
 }
 
-	void fsm_traiter(const evq_event_t *e)
-	{
-		switch (e->type) {
-		case EV_ESTOP:
-			motor_stop_now();                       /* redondant avec l'ISR        */
-			pwm_pct = 0u;
-			consigne_pct = 0u;
-			buzzer_continu = 1u;
-			clignote_compteur = 0u;
-			clignote_phase = 1u;
-			if (etat != ETAT_ARRET_URGENCE) {
-				etat = ETAT_ARRET_URGENCE;
-				compteur_transitions++;
-			}
-			break;
+void fsm_traiter(const evq_event_t *e)
+{
+    switch (e->type) {
+    case EV_ESTOP:
+        motor_stop_now();                       /* redondant avec l'ISR        */
+        pwm_pct = 0u;
+        consigne_pct = 0u;
+        buzzer_continu = 1u;
+        clignote_compteur = 0u;
+        clignote_phase = 1u;
+        if (etat != ETAT_ARRET_URGENCE) {
+            etat = ETAT_ARRET_URGENCE;
+            compteur_transitions++;
+        }
+        break;
 
-		case EV_USER:
-			if (etat == ETAT_ARRET) {
-				entree_etat(prochain_sens ? ETAT_MARCHE_ARRIERE : ETAT_MARCHE_AVANT);
-				prochain_sens ^= 1u;
-			} else if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
-				entree_etat(ETAT_ARRET);
-			}
-			/* ARRÊT_URGENCE : User ignoré (E9) */
-			else if (etat == ETAT_ARRET_EVENEMENT) {
-				drapeaux &= ~DRAPEAU_OBSTACLE;
-				cause = CAUSE_AUCUNE;
-				entree_etat(ETAT_ARRET);
-			}
-			break;
+    case EV_USER:
+        if (etat == ETAT_ARRET) {
+            entree_etat(prochain_sens ? ETAT_MARCHE_ARRIERE : ETAT_MARCHE_AVANT);
+            prochain_sens ^= 1u;
+        } else if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
+            entree_etat(ETAT_ARRET);
+        }
+        /* ARRÊT_URGENCE : User ignoré (E9) */
+        else if (etat == ETAT_ARRET_EVENEMENT) {
+            drapeaux &= ~DRAPEAU_OBSTACLE;
+            cause = CAUSE_AUCUNE;
+            entree_etat(ETAT_ARRET);
+        }
+        break;
 
-		case EV_TOUCH:
-			if (etat == ETAT_ARRET_URGENCE) {
-				if (button_raw(BTN_ESTOP) == 0u) {  /* acquittement (E9)           */
-					buzzer_continu = 0u;
-					entree_etat(ETAT_ARRET);
-				}
-			} else {
-				touch_enabled ^= 1u;                /* laboratoire 1, pour le lab. 4 */
-				buzzer_bip(1u);
-			}
-			break;
+    case EV_TOUCH:
+        if (etat == ETAT_ARRET_URGENCE) {
+            if (button_raw(BTN_ESTOP) == 0u) {  /* acquittement (E9)           */
+                buzzer_continu = 0u;
+                entree_etat(ETAT_ARRET);
+            }
+        } else {
+            touch_enabled ^= 1u;                /* laboratoire 1, pour le lab. 4 */
+            buzzer_bip(1u);
+        }
+        break;
 
-		case EV_CONSIGNE:
-			consigne_pot = (e->valeur > 100u) ? 100u : e->valeur;
-			if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
-				consigne_pct = (consigne_pot > plafond_pct) ? plafond_pct: consigne_pot;        /* suivi en marche (E5)        */
-			}
-			break;
+    case EV_CONSIGNE:
+        consigne_pot = (e->valeur > 100u) ? 100u : e->valeur;
+        if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
+            consigne_pct = (consigne_pot > plafond_pct) ? plafond_pct: consigne_pot;        /* suivi en marche (E5)        */
+        }
+        break;
 
-		case EV_VITESSE:
-			expose.vitesse_rpm_q16 = enc_fronts_vers_rpm_q16(e->valeur);  /* E3 */
-			expose.sens = sens_mesure;
-			break;
+    case EV_VITESSE:
+    	if (consigne_pct <= plafond_pct){
+    		expose.vitesse_rpm_q16 = enc_fronts_vers_rpm_q16(e->valeur);  /* E3 */
+    	} else{
+    		expose.vitesse_rpm_q16 = enc_fronts_vers_rpm_q16(plafond_pct);
+    	}
+        expose.sens = sens_mesure;
+        break;
 
-		case EV_TOUCHE:
+    case EV_TOUCHE:
+        if (!touch_enabled || etat == ETAT_ARRET_URGENCE) {
+            break;
+        }
+        if (e->valeur == 0u) {
+            plafond_pct = 100u;
+        } else if (e->valeur <= 9u){
+        	plafond_pct = e ->valeur * 10u;
+        } else if (e->valeur == 11u){
+        	if (mode == MODE_AUTONOME){
+        		mode = MODE_MANUEL;
+        	} else{
+        		mode = MODE_AUTONOME;
+        	}
+        } else{
+        	break;
+        }
+        buzzer_bip(1u);
+        break;
 
-			break;
+    case EV_PIR:
+        drapeaux |= DRAPEAU_OBSTACLE;
+        cause = CAUSE_OBSTACLE;
 
-		case EV_PIR:
-			drapeaux |= DRAPEAU_OBSTACLE;
-			cause = CAUSE_OBSTACLE;
+        if(etat != ETAT_ARRET_URGENCE)
+        {
+        	entree_etat(ETAT_ARRET_EVENEMENT);
+        }
+        break;
 
-			if(etat != ETAT_ARRET_URGENCE)
-			{
-				entree_etat(ETAT_ARRET_EVENEMENT);
-			}
-			break;
+    case EV_COMMUT:
 
-		case EV_COMMUT:
+        /*if(mode != MODE_AUTONOME)
+        {
+            break;
+        }*/
 
-			/*if(mode != MODE_AUTONOME)
-			{
-				break;
-			}*/
+        switch(e->valeur)
+        {
+        case SW_FEU:
+            drapeaux |= DRAPEAU_FEU;
+            cause = CAUSE_FEU;
+            entree_etat(ETAT_ARRET_EVENEMENT);
+            break;
 
-			switch(e->valeur)
-			{
-			case SW_FEU:
-				drapeaux |= DRAPEAU_FEU;
-				cause = CAUSE_FEU;
-				entree_etat(ETAT_ARRET_EVENEMENT);
-				break;
+        case SW_OBSTACLE:
+            drapeaux |= DRAPEAU_OBSTACLE;
+            cause = CAUSE_OBSTACLE;
+            entree_etat(ETAT_ARRET_EVENEMENT);
+            break;
 
-			case SW_OBSTACLE:
-				drapeaux |= DRAPEAU_OBSTACLE;
-				cause = CAUSE_OBSTACLE;
-				entree_etat(ETAT_ARRET_EVENEMENT);
-				break;
+        case SW_LIMITATION:
+            /* SW3 activé */
+            limitation_sw3 = 1u;
+            maj_limitation();
+            break;
 
-			case SW_LIMITATION:
-				/* SW3 activé */
-				limitation_sw3 = 1u;
-				maj_limitation();
-				break;
+        case SW_LIMITATION + 8u:
+            /* SW3 désactivé */
+            limitation_sw3 = 0u;
+            maj_limitation();
+            break;
 
-			case SW_LIMITATION + 8u:
-				/* SW3 désactivé */
-				limitation_sw3 = 0u;
-				maj_limitation();
-				break;
+        case SW_FIN:
+            drapeaux |= DRAPEAU_FIN;
+            cause = CAUSE_FIN;
+            entree_etat(ETAT_ARRET);
+            break;
 
-			case SW_FIN:
-				drapeaux |= DRAPEAU_FIN;
-				cause = CAUSE_FIN;
-				entree_etat(ETAT_ARRET);
-				break;
+        case SW_DEFAUT:
+            drapeaux |= DRAPEAU_DEFAUT;
+            cause = CAUSE_DEFAUT;
+            entree_etat(ETAT_ARRET_EVENEMENT);
+            break;
 
-			case SW_DEFAUT:
-				drapeaux |= DRAPEAU_DEFAUT;
-				cause = CAUSE_DEFAUT;
-				entree_etat(ETAT_ARRET_EVENEMENT);
-				break;
+        default:
+            break;
+        }
+        break;
 
-			default:
-				break;
-			}
-			break;
+        case EV_ENV:
 
-			case EV_ENV:
+            if (e->valeur >= HUM_SEUIL_PCT) {
+                limitation_env = 1u;
+            }
+            else if (e->valeur < (HUM_SEUIL_PCT - HUM_HYSTERESIS_PCT)) {
+                limitation_env = 0u;
+            }
 
-				if (e->valeur >= HUM_SEUIL_PCT) {
-					limitation_env = 1u;
-				}
-				else if (e->valeur < (HUM_SEUIL_PCT - HUM_HYSTERESIS_PCT)) {
-					limitation_env = 0u;
-				}
+            maj_limitation();
+            break;
 
-				maj_limitation();
-				break;
+        case EV_DEFAUT:
 
-			case EV_DEFAUT:
+            drapeaux |= DRAPEAU_DEFAUT;
+            cause = CAUSE_DEFAUT;
 
-				drapeaux |= DRAPEAU_DEFAUT;
-				cause = CAUSE_DEFAUT;
+            if(etat != ETAT_ARRET_URGENCE)
+            {
+                entree_etat(ETAT_ARRET_EVENEMENT);
+            }
 
-				if(etat != ETAT_ARRET_URGENCE)
-				{
-					entree_etat(ETAT_ARRET_EVENEMENT);
-				}
+            break;
 
-				break;
-
-		default:
-			break;
-		}
-	}
+    default:
+        break;
+    }
+}
 
 static void rampe(void)
 {
