@@ -146,7 +146,7 @@ int main(void)
             	    commut_changement_ms = t;
             	    commut_initialise = 1u;
 
-            	    /* SW3 est déjà activé au démarrage */
+            	    /* SW3 est déjà activé au démarrage*/
             	    if ((lecture & (1u << (SW_LIMITATION - 1u))) == 0u) {
             	        evq_push(EV_COMMUT, SW_LIMITATION, t);
             	    }
@@ -164,6 +164,8 @@ int main(void)
 
                     uint8_t ancien = commut_stable;
                     commut_stable = commut_candidat;
+
+
 
                     /* Détecter les commutateurs qui viennent d'être activés */
                     /* Détecter les changements des commutateurs */
@@ -274,6 +276,8 @@ int main(void)
             }
         }
         fsm_sorties();
+        tableau_step();
         telem_step();
+        lcd_step();
     }
 }
