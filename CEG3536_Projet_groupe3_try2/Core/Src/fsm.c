@@ -122,11 +122,32 @@ void fsm_traiter(const evq_event_t *e)
         break;
 
     case EV_VITESSE:
-        expose.vitesse_rpm_q16 = enc_fronts_vers_rpm_q16(e->valeur);  /* E3 */
+    	if (consigne_pct <= plafond_pct){
+    		expose.vitesse_rpm_q16 = enc_fronts_vers_rpm_q16(e->valeur);  /* E3 */
+    	} else{
+    		expose.vitesse_rpm_q16 = enc_fronts_vers_rpm_q16(plafond_pct);
+    	}
         expose.sens = sens_mesure;
         break;
 
     case EV_TOUCHE:
+        if (!touch_enabled || etat == ETAT_ARRET_URGENCE) {
+            break;
+        }
+        if (e->valeur == 0u) {
+            plafond_pct = 100u;
+        } else if (e->valeur <= 9u){
+        	plafond_pct = e ->valeur * 10u;
+        } else if (e->valeur == 11u){
+        	if (mode == MODE_AUTONOME){
+        		mode = MODE_MANUEL;
+        	} else{
+        		mode = MODE_AUTONOME;
+        	}
+        } else{
+        	break;
+        }
+        buzzer_bip(1u);
         break;
 
     case EV_PIR:
