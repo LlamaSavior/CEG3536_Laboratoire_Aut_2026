@@ -13,6 +13,7 @@
  * ------------------------------------------------------------------------- */
 #include "stm32l552xx.h"
 #include "telem.h"
+#include "lab4.h"
 
 #define TX_TAILLE 512u
 static char     tx_file[TX_TAILLE];
@@ -100,10 +101,19 @@ char *telem_fmt_i32(char *p, int32_t v)
     return telem_fmt_u32(p, (uint32_t)v);
 }
 
+static char telem_hex(uint32_t v)
+{
+    return (v < 10u)
+         ? (char)('0' + v)
+         : (char)('A' + (v - 10u));
+}
 /* ---- trames ------------------------------------------------------------ */
 void telem_entete(void)
 {
-    telem_put("H,ticks_ms,etat,sens,consigne_pct,pwm_pct,temp_c_x10,vitesse_rpm_x100,nb_evenements,evq_debordements\r\n");
+    telem_put("H,ticks_ms,etat,sens,consigne_pct,pwm_pct,temp_c_x10,"
+            "vitesse_rpm_x100,nb_evenements,evq_debordements,"
+            "mode,cause,plafond_pct,env_t_x10,env_h_x10,"
+            "env_p_x10,i2c_erreurs,ticks_perdus\r\n");
 }
 
 void telem_trame(const etat_vehicule_t *v, int32_t temp_c_x10,
@@ -123,6 +133,50 @@ void telem_trame(const etat_vehicule_t *v, int32_t temp_c_x10,
     p = telem_fmt_u32(p, rpm_x100);          *p++ = ',';
     p = telem_fmt_u32(p, nb_evenements);     *p++ = ',';
     p = telem_fmt_u32(p, debordements);
+    *p++ = ',';
+    p = telem_fmt_u32(p, v->mode);
+
+    *p++ = ',';
+    p = telem_fmt_u32(p, v->cause);
+
+    *p++ = ',';
+    p = telem_fmt_u32(p, v->plafond_pct);
+    uint32_t n = (uint32_t)(p - ligne);
+    uint32_t somme = trame_xor8((const uint8_t *)ligne, n);
+
+    *p++ = '*';
+    *p++ = telem_hex((somme >> 4) & 0xFu);
+    *p++ = telem_hex(somme & 0xFu);
     *p++ = '\r'; *p++ = '\n'; *p = '\0';
+    telem_put(ligne);
+}
+
+void telem_evenement(const evq_event_t *e)
+{
+    char ligne[64];
+    char *p = ligne;
+
+    *p++ = 'E';
+    *p++ = ',';
+
+    p = telem_fmt_u32(p, e->t_ms);
+    *p++ = ',';
+
+    p = telem_fmt_u32(p, (uint32_t)e->type);
+    *p++ = ',';
+
+    p = telem_fmt_u32(p, e->valeur);
+
+    uint32_t n = (uint32_t)(p - ligne);
+    uint32_t somme = trame_xor8((const uint8_t *)ligne, n);
+
+    *p++ = '*';
+    *p++ = telem_hex((somme >> 4) & 0xFu);
+    *p++ = telem_hex(somme & 0xFu);
+
+    *p++ = '\r';
+    *p++ = '\n';
+    *p = '\0';
+
     telem_put(ligne);
 }

@@ -36,11 +36,11 @@ trame_xor8:
     mov     r2, #0
     cmp     r1, #0
     beq     end
-cbz:
+boucle:
     ldrb    r3, [r0], #1
     eors    r2, r2, r3
     subs    r1, r1, #1
-    bne     cbz
+    bne     boucle
 end:
     mov     r0, r2
     bx      lr

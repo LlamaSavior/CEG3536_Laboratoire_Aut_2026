@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "lab3.h"
+#include "evq.h"
 
 void telem_init(uint32_t bauds);
 bool telem_put(const char *s);          /* false si la file d'émission est pleine */
@@ -18,6 +19,7 @@ int  telem_rx(void);                    /* caractère reçu, ou -1              
 void telem_entete(void);                /* ligne H,... (E1)                        */
 void telem_trame(const etat_vehicule_t *v, int32_t temp_c_x10,
                  uint32_t nb_evenements, uint32_t debordements);   /* ligne T,... */
+void telem_evenement(const evq_event_t *e);
 uint32_t telem_pertes(void);            /* caractères refusés (file pleine)       */
 
 /* utilitaires de formatage entier (pas de printf sur la cible) */

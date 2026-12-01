@@ -182,11 +182,32 @@ void fsm_traiter(const evq_event_t *e)
         }
         break;
 
-    case EV_ENV:
-        break;
+        case EV_ENV:
 
-    case EV_DEFAUT:
-        break;
+            if(e->valeur >= HUM_SEUIL_PCT)
+            {
+                drapeaux |= DRAPEAU_LIMITATION;
+                plafond_pct = LIMITATION_PCT;
+            }
+            else if(e->valeur < (HUM_SEUIL_PCT - HUM_HYSTERESIS_PCT))
+            {
+            	drapeaux &= ~DRAPEAU_LIMITATION;
+                 plafond_pct = 100u;
+            }
+
+            break;
+
+        case EV_DEFAUT:
+
+            drapeaux |= DRAPEAU_DEFAUT;
+            cause = CAUSE_DEFAUT;
+
+            if(etat != ETAT_ARRET_URGENCE)
+            {
+                entree_etat(ETAT_ARRET_EVENEMENT);
+            }
+
+            break;
 
     default:
         break;
