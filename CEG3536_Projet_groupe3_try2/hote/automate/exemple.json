@@ -16,7 +16,7 @@
     { "de": "*",      "sur": "SURCHAUFFE", "vers": "ALARME" },
     { "de": "ARRET",  "sur": "BOUTON",     "vers": "MARCHE" },
     { "de": "MARCHE", "sur": "BOUTON",     "vers": "ARRET"  },
-    { "de": "ALARME", "sur": "BOUTON",     "vers": "MARCHE" },
+    { "de": "ALARME", "sur": "BOUTON",     "vers": "=" },
     { "de": "ALARME", "sur": "ACQUIT",     "vers": "ARRET"  },
     { "de": ["ARRET", "MARCHE"], "sur": "ACQUIT", "vers": "=" }
   ],

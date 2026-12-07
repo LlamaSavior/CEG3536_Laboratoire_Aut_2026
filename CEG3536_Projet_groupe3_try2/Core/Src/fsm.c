@@ -16,6 +16,9 @@
  * ------------------------------------------------------------------------- */
 #include "fsm.h"
 #include "lab4.h"
+#include "automate_gen.h"
+#include "projet.h"
+#include "surv.h"
 
 /* variables déclarées extern volatile dans lab1.h / lab2.h */
 volatile uint32_t etat;
@@ -31,25 +34,46 @@ static etat_vehicule_t expose;
 
 static uint32_t mode;
 static uint32_t cause;
+
+static auto_etat_t auto_etat = AUTO_ETAT_INIT;
+static auto_sorties_t auto_sorties;
+
 static uint32_t plafond_pct;
 static uint32_t drapeaux;
 
 static uint32_t limitation_sw3;
 static uint32_t limitation_env;
 
+static uint32_t pwm_regulateur = 0u;
+static uint8_t regulateur_actif = 0u;
+
+static uint32_t buzzer_compteur = 0u;
+
+static uint32_t plafond_touche_pct;
+
 static const uint8_t etat_vers_del[4]  = { LED_ROUGE, LED_VERTE, LED_BLEUE, LED_ROUGE };
-static const uint8_t etat_vers_dir[5]  = { MOTOR_ARRET, MOTOR_AVANT, MOTOR_ARRIERE, MOTOR_ARRET, MOTOR_ARRET };
-static const uint8_t etat_vers_bips[5] = { 1u, 1u, 2u, 0u, 1u };
+static const uint8_t etat_vers_dir[7]  = { MOTOR_ARRET, MOTOR_AVANT, MOTOR_ARRIERE, MOTOR_ARRET, MOTOR_ARRET, MOTOR_ARRET, MOTOR_ARRET };
+static const uint8_t etat_vers_bips[7] = { 1u, 1u, 2u, 0u, 1u , 0u, 1u};
 
 static void entree_etat(uint32_t nouvel_etat)
 {
     etat = nouvel_etat;
     compteur_transitions++;
     pwm_pct = 0u;                               /* la rampe repart de 0        */
+    regulateur_actif = 0u;
+    pwm_regulateur = 0u;
     rampe_compteur = 0u;
     (void)motor_set_dir(etat_vers_dir[nouvel_etat]);  /* accepté : CCR1 = 0   */
     if (nouvel_etat == ETAT_MARCHE_AVANT || nouvel_etat == ETAT_MARCHE_ARRIERE) {
-        consigne_pct = (consigne_pot > plafond_pct) ? plafond_pct: consigne_pot;            /* prise en compte au départ   */
+    	uint32_t cible =
+    	    (mode == MODE_AUTONOME)
+    	    ? CONSIGNE_AUTO_PCT
+    	    : consigne_pot;
+
+    	consigne_pct =
+    	    (cible > plafond_pct)
+    	    ? plafond_pct
+    	    : cible;
     } else {
         consigne_pct = 0u;
     }
@@ -58,22 +82,48 @@ static void entree_etat(uint32_t nouvel_etat)
 
 static void maj_limitation(void)
 {
+    uint32_t plafond_limite = 100u;
+
     if (limitation_sw3 || limitation_env) {
-        plafond_pct = LIMITATION_PCT;
+        plafond_limite = LIMITATION_PCT;
         drapeaux |= DRAPEAU_LIMITATION;
     }
     else {
-        if (plafond_pct >= 100){
-        	plafond_pct = 100u;
-        }
         drapeaux &= ~DRAPEAU_LIMITATION;
     }
 
+    plafond_pct = (plafond_touche_pct < plafond_limite)
+                ? plafond_touche_pct
+                : plafond_limite;
+
     if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
-        consigne_pct = (consigne_pot > plafond_pct)
-                       ? plafond_pct
+        uint32_t cible = (mode == MODE_AUTONOME)
+                       ? CONSIGNE_AUTO_PCT
                        : consigne_pot;
+
+        consigne_pct = (cible > plafond_pct)
+                     ? plafond_pct
+                     : cible;
     }
+}
+
+void fsm_pwm_regule(uint32_t pwm)
+{
+    if (pwm > 100u) {
+        pwm = 100u;
+    }
+
+    pwm_regulateur = pwm;
+    regulateur_actif = 1u;
+}
+
+static void auto_appliquer(auto_entree_t entree)
+{
+    auto_etat = automate_transition(
+        auto_etat,
+        entree,
+        &auto_sorties
+    );
 }
 
 void fsm_init(void)
@@ -89,17 +139,47 @@ void fsm_init(void)
     mode = MODE_MANUEL;
     cause = CAUSE_AUCUNE;
     plafond_pct = 100u;
+
+    plafond_touche_pct = 100u;
+
     drapeaux = 0u;
 
     limitation_sw3 = 0u;
     limitation_env = 0u;
 
+    (void)motor_set_pwm(0u);
     (void)motor_set_dir(MOTOR_ARRET);
-    etat = ETAT_ARRET;
+    etat = ETAT_INIT;
     pwm_pct = 0u;
     consigne_pct = 0u;
+
     compteur_transitions = 0u;                  /* fsm_init ne compte pas      */
+
+    auto_etat = AUTO_ETAT_INIT;
+    /*auto_etat = automate_transition(
+        auto_etat,
+        AUTO_ENTREE_INITIALISATION,
+        &auto_sorties
+    );*/
+
     fsm_sorties();
+}
+
+void fsm_initialisation_resultat(uint32_t ok)
+{
+    if (etat != ETAT_INIT) {
+        return;
+    }
+
+    if (ok) {
+        auto_appliquer(AUTO_ENTREE_INITIALISATION);
+        entree_etat(ETAT_ARRET);
+    } else {
+        cause = CAUSE_DEFAUT;
+        drapeaux |= DRAPEAU_DEFAUT;
+        auto_appliquer(AUTO_ENTREE_DEFAUT);
+        entree_etat(ETAT_DEFAUT);
+    }
 }
 
 void fsm_traiter(const evq_event_t *e)
@@ -107,6 +187,7 @@ void fsm_traiter(const evq_event_t *e)
     switch (e->type) {
     case EV_ESTOP:
         motor_stop_now();                       /* redondant avec l'ISR        */
+        auto_appliquer(AUTO_ENTREE_ESTOP);
         pwm_pct = 0u;
         consigne_pct = 0u;
         buzzer_continu = 1u;
@@ -120,27 +201,40 @@ void fsm_traiter(const evq_event_t *e)
 
     case EV_USER:
         if (etat == ETAT_ARRET) {
+            if (mode == MODE_AUTONOME) {
+                auto_appliquer(AUTO_ENTREE_DEMARRER_AUTONOME);
+            } else {
+                auto_appliquer(AUTO_ENTREE_DEMARRER_MANUEL);
+            }
+
             entree_etat(prochain_sens ? ETAT_MARCHE_ARRIERE : ETAT_MARCHE_AVANT);
             prochain_sens ^= 1u;
-        } else if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
+
+        } else if (etat == ETAT_MARCHE_AVANT ||
+                   etat == ETAT_MARCHE_ARRIERE) {
+
+            auto_appliquer(AUTO_ENTREE_ARRET_USER);
             entree_etat(ETAT_ARRET);
         }
         /* ARRÊT_URGENCE : User ignoré (E9) */
-        else if (etat == ETAT_ARRET_EVENEMENT) {
-            drapeaux &= ~DRAPEAU_OBSTACLE;
-            cause = CAUSE_AUCUNE;
-            entree_etat(ETAT_ARRET);
-        }
         break;
 
     case EV_TOUCH:
         if (etat == ETAT_ARRET_URGENCE) {
             if (button_raw(BTN_ESTOP) == 0u) {  /* acquittement (E9)           */
                 buzzer_continu = 0u;
+                auto_appliquer(AUTO_ENTREE_ACQUIT_URGENCE);
                 entree_etat(ETAT_ARRET);
             }
         } else {
             touch_enabled ^= 1u;                /* laboratoire 1, pour le lab. 4 */
+
+            if (touch_enabled) {
+                drapeaux |= DRAPEAU_TOUCH;
+            }
+            else {
+                drapeaux &= ~DRAPEAU_TOUCH;
+            }
             buzzer_bip(1u);
         }
         break;
@@ -148,7 +242,15 @@ void fsm_traiter(const evq_event_t *e)
     case EV_CONSIGNE:
         consigne_pot = (e->valeur > 100u) ? 100u : e->valeur;
         if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
-            consigne_pct = (consigne_pot > plafond_pct) ? plafond_pct: consigne_pot;        /* suivi en marche (E5)        */
+        	uint32_t cible =
+        	        (mode == MODE_AUTONOME)
+        	        ? CONSIGNE_AUTO_PCT
+        	        : consigne_pot;
+
+        	    consigne_pct =
+        	        (cible > plafond_pct)
+        	        ? plafond_pct
+        	        : cible;
         }
         break;
 
@@ -161,13 +263,73 @@ void fsm_traiter(const evq_event_t *e)
         if (!touch_enabled || etat == ETAT_ARRET_URGENCE) {
             break;
         }
+
+        if (e->valeur == TOUCHE_FN) {
+
+            if (etat == ETAT_ARRET_EVENEMENT|| etat == ETAT_DEFAUT) {
+
+            	if (cause == CAUSE_FEU && (drapeaux & DRAPEAU_FEU)) {
+            	    break;
+            	}
+
+            	if (cause == CAUSE_OBSTACLE &&
+            	        (drapeaux & DRAPEAU_OBSTACLE)) {
+            	        break;
+            	    }
+
+            	if (cause == CAUSE_DEFAUT) {
+            	    surv_acquitter();
+
+            	    if (surv_code() != DEFAUT_AUCUN) {
+            	        break;
+            	    }
+
+            	    auto_appliquer(AUTO_ENTREE_ACQUIT_DEFAUT);
+            	} else if (cause == CAUSE_THERMIQUE) {
+
+            	    if (surv_thermique() != SURV_THERM_NORMAL) {
+            	        break;
+            	    }
+
+            	    auto_appliquer(AUTO_ENTREE_ACQUIT_EVENEMENT);
+
+            	} else {
+            	    auto_appliquer(AUTO_ENTREE_ACQUIT_EVENEMENT);
+            	}
+
+                cause = CAUSE_AUCUNE;
+                drapeaux &= ~(DRAPEAU_FEU |
+                              DRAPEAU_OBSTACLE |
+                              DRAPEAU_DEFAUT |
+                              DRAPEAU_FIN);
+
+                entree_etat(ETAT_ARRET);
+            }
+
+            break;
+        }
+
         val = e->valeur;
         if (e->valeur == 0u) {
-            plafond_pct = 100u;
+        	plafond_touche_pct = 100u;
+            maj_limitation();
         } else if (e->valeur <= 9u) {
-            plafond_pct = e->valeur * 10u;
+        	plafond_touche_pct = e->valeur * 10u;
+            maj_limitation();
         } else if (e->valeur == TOUCHE_NEXT) {
             mode = (mode == MODE_AUTONOME) ? MODE_MANUEL : MODE_AUTONOME;
+
+            auto_appliquer(AUTO_ENTREE_CHANGER_MODE);
+
+            uint32_t cible =
+                (mode == MODE_AUTONOME)
+                ? CONSIGNE_AUTO_PCT
+                : consigne_pot;
+
+            consigne_pct =
+                (cible > plafond_pct)
+                ? plafond_pct
+                : cible;
         } else {
             break;
         }
@@ -176,33 +338,40 @@ void fsm_traiter(const evq_event_t *e)
         break;
 
     case EV_PIR:
-        drapeaux |= DRAPEAU_OBSTACLE;
-        cause = CAUSE_OBSTACLE;
+    	if (etat == ETAT_MARCHE_AVANT ||
+    	        etat == ETAT_MARCHE_ARRIERE) {
 
-        if(etat != ETAT_ARRET_URGENCE)
-        {
-        	entree_etat(ETAT_ARRET_EVENEMENT);
-        }
+    	        drapeaux |= DRAPEAU_OBSTACLE;
+    	        cause = CAUSE_OBSTACLE;
+
+    	        auto_appliquer(AUTO_ENTREE_OBSTACLE);
+
+    	        if (etat != ETAT_ARRET_URGENCE) {
+    	            entree_etat(ETAT_ARRET_EVENEMENT);
+    	        }
+    	    }
         break;
 
     case EV_COMMUT:
 
-        /*if(mode != MODE_AUTONOME)
+        if(mode != MODE_AUTONOME)
         {
             break;
-        }*/
+        }
 
         switch(e->valeur)
         {
         case SW_FEU:
             drapeaux |= DRAPEAU_FEU;
             cause = CAUSE_FEU;
+            auto_appliquer(AUTO_ENTREE_FEU);
             entree_etat(ETAT_ARRET_EVENEMENT);
             break;
 
         case SW_OBSTACLE:
             drapeaux |= DRAPEAU_OBSTACLE;
             cause = CAUSE_OBSTACLE;
+            auto_appliquer(AUTO_ENTREE_OBSTACLE);
             entree_etat(ETAT_ARRET_EVENEMENT);
             break;
 
@@ -221,13 +390,24 @@ void fsm_traiter(const evq_event_t *e)
         case SW_FIN:
             drapeaux |= DRAPEAU_FIN;
             cause = CAUSE_FIN;
+            auto_appliquer(AUTO_ENTREE_FIN);
             entree_etat(ETAT_ARRET);
             break;
 
         case SW_DEFAUT:
             drapeaux |= DRAPEAU_DEFAUT;
             cause = CAUSE_DEFAUT;
-            entree_etat(ETAT_ARRET_EVENEMENT);
+            auto_appliquer(AUTO_ENTREE_DEFAUT);
+            entree_etat(ETAT_DEFAUT);
+            break;
+
+        case SW_FEU + 8u:
+            /* SW1 désactivé : feu éteint */
+            drapeaux &= ~DRAPEAU_FEU;
+            break;
+
+        case SW_OBSTACLE + 8u:
+            drapeaux &= ~DRAPEAU_OBSTACLE;
             break;
 
         default:
@@ -247,14 +427,25 @@ void fsm_traiter(const evq_event_t *e)
             maj_limitation();
             break;
 
+
+        case EV_THERMIQUE:
+            cause = CAUSE_THERMIQUE;
+            auto_appliquer(AUTO_ENTREE_THERMIQUE);
+
+            if (etat != ETAT_ARRET_URGENCE) {
+                entree_etat(ETAT_ARRET_EVENEMENT);
+            }
+            break;
+
         case EV_DEFAUT:
 
             drapeaux |= DRAPEAU_DEFAUT;
             cause = CAUSE_DEFAUT;
+            auto_appliquer(AUTO_ENTREE_DEFAUT);
 
             if(etat != ETAT_ARRET_URGENCE)
             {
-                entree_etat(ETAT_ARRET_EVENEMENT);
+                entree_etat(ETAT_DEFAUT);
             }
 
             break;
@@ -262,6 +453,7 @@ void fsm_traiter(const evq_event_t *e)
     default:
         break;
     }
+
 }
 
 static void rampe(void)
@@ -285,20 +477,64 @@ static void rampe(void)
 
 void fsm_sorties(void)
 {
-    rampe();
-    if (etat == ETAT_ARRET_URGENCE) {
-        if (++clignote_compteur >= CLIGNOTEMENT_DEMI_MS) {
-            clignote_compteur = 0u;
-            clignote_phase ^= 1u;
-        }
-        led_set(clignote_phase ? LED_ROUGE : LED_AUCUNE);
-    } else if (etat <= ETAT_MARCHE_ARRIERE) {
-        led_set(etat_vers_del[etat]);
-    }
-    else if (etat == ETAT_ARRET_EVENEMENT) {
-        led_set(LED_ROUGE);
-    }
+	if (etat == ETAT_MARCHE_AVANT || etat == ETAT_MARCHE_ARRIERE) {
+	    if (regulateur_actif) {
+	        pwm_pct = pwm_regulateur;
+	        motor_set_pwm(pwm_pct);
+	    } else {
+	        rampe();
+	    }
+	} else {
+	    regulateur_actif = 0u;
+	    pwm_regulateur = 0u;
+	    rampe();
+	}
+
+	if (etat == ETAT_ARRET_URGENCE ||
+	    etat == ETAT_ARRET_EVENEMENT ||
+	    etat == ETAT_DEFAUT) {
+
+	    if (++clignote_compteur >= CLIGNOTEMENT_DEMI_MS) {
+	        clignote_compteur = 0u;
+	        clignote_phase ^= 1u;
+	    }
+
+	    if (etat == ETAT_ARRET_EVENEMENT) {
+	        if (cause == CAUSE_OBSTACLE) {
+	            led_set(DEL_R2);
+	        } else if (cause == CAUSE_FEU) {
+	            led_set(DEL_R1);
+	        } else if (cause == CAUSE_THERMIQUE) {
+	            led_set(clignote_phase ? DEL_R3 : LED_AUCUNE);
+	        } else {
+	            led_set(clignote_phase ? LED_ROUGE : LED_AUCUNE);
+	        }
+	    } else if (etat == ETAT_DEFAUT) {
+	    	led_set(clignote_phase ? (LED_ROUGE | DEL_R3): LED_AUCUNE);
+	    } else {
+	        led_set(clignote_phase ? LED_ROUGE : LED_AUCUNE);
+	    }
+
+	} else if (etat <= ETAT_MARCHE_ARRIERE) {
+	    clignote_compteur = 0u;
+	    clignote_phase = 0u;
+	    led_set(etat_vers_del[etat]);
+	}
+
     buzzer_step();
+
+    if (etat == ETAT_ARRET_EVENEMENT) {
+        if (cause == CAUSE_OBSTACLE || cause == CAUSE_THERMIQUE) {
+            if (++buzzer_compteur >= 1000u) {
+                buzzer_compteur = 0u;
+                buzzer_bip(1u);
+            }
+        } else {
+            buzzer_compteur = 0u;
+        }
+    } else {
+        buzzer_compteur = 0u;
+    }
 }
 
 const etat_vehicule_t *fsm_etat(void)

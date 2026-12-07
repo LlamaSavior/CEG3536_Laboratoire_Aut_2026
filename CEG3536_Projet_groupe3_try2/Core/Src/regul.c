@@ -32,9 +32,47 @@ void regul_reset(regul_t *r)
 uint32_t regul_step(regul_t *r, uint32_t consigne_rpm, uint32_t mesure_rpm, uint32_t plafond_pct)
 {
     /* À COMPLÉTER */
-    (void)r;
-    (void)consigne_rpm;
-    (void)mesure_rpm;
-    (void)plafond_pct;
-    return 0u;
+	 int32_t erreur;
+	    int32_t plafond_q8;
+
+	    if (plafond_pct > 100u) {
+	        plafond_pct = 100u;
+	    }
+
+	    plafond_q8 = (int32_t)(plafond_pct * 256u);
+
+	    if (consigne_rpm == 0u) {
+	        regul_reset(r);
+	        return 0u;
+	    }
+
+	    erreur = (int32_t)consigne_rpm - (int32_t)mesure_rpm;
+
+	    /*init*/
+	    if (r->actif == 0u) {
+	        r->u_q8 = (int32_t)(
+	            (consigne_rpm * 100u * 256u + VITESSE_MAX_RPM / 2u)
+	            / VITESSE_MAX_RPM
+	        );
+
+	        r->e_prec = erreur;
+	        r->actif = 1u;
+	    }
+	    else {
+
+	        r->u_q8 += r->kp_q8 * (erreur - r->e_prec)
+	                 + r->ki_q8 * erreur;
+
+	        r->e_prec = erreur;
+	    }
+
+	    if (r->u_q8 > plafond_q8) {
+	        r->u_q8 = plafond_q8;
+	    }
+
+	    if (r->u_q8 < 0) {
+	        r->u_q8 = 0;
+	    }
+
+	    return (uint32_t)((r->u_q8 + 128) / 256);
 }

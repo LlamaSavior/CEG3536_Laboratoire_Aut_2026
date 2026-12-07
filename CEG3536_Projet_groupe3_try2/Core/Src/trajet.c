@@ -26,35 +26,95 @@ static const segment_t *segments;   /* trajet courant                        */
 static uint32_t nb_segments;
 /* À COMPLÉTER : distance parcourue en fronts, distance totale, ...          */
 
+static uint32_t fronts_parcourus;
+static uint32_t fronts_total;
+static uint32_t tours_total;
+
 void trajet_init(const segment_t *s, uint32_t n)
 {
     segments = s;
     nb_segments = n;
     /* À COMPLÉTER */
+
+    fronts_total = 0u;
+        tours_total = 0u;
+
+        if (segments != 0 && nb_segments > 0u) {
+            for (uint32_t i = 0u; i < nb_segments; i++) {
+                tours_total += segments[i].tours;
+            }
+
+            fronts_total = tours_total * FRONTS_PAR_TOUR;
+        } else {
+            nb_segments = 0u;
+        }
+
     trajet_reset();
 }
 
 void trajet_reset(void)
 {
     /* À COMPLÉTER */
+	fronts_parcourus = 0u;
 }
 
 void trajet_avancer(uint32_t fronts)
 {
     /* À COMPLÉTER */
-    (void)fronts;
+	 if (trajet_fini()) {
+	        return;
+	    }
+
+	    uint32_t restants = fronts_total - fronts_parcourus;
+
+	    if (fronts >= restants) {
+	        fronts_parcourus = fronts_total;
+	    } else {
+	        fronts_parcourus += fronts;
+	    }
 }
 
 uint32_t trajet_consigne_rpm(void)
 {
     /* À COMPLÉTER */
+	if (trajet_fini()) {
+	        return 0u;
+	    }
+
+	    uint32_t borne = 0u;
+
+	    for (uint32_t i = 0u; i < nb_segments; i++) {
+	        borne += (uint32_t)segments[i].tours * FRONTS_PAR_TOUR;
+
+	        if (fronts_parcourus < borne) {
+	            return segments[i].consigne_rpm;
+	        }
+	    }
+
     return 0u;
 }
 
 uint32_t trajet_segment(void)
 {
     /* À COMPLÉTER */
-    return 0u;
+	if (nb_segments == 0u) {
+	        return 0u;
+	    }
+
+	    if (trajet_fini()) {
+	        return nb_segments;
+	    }
+
+	    uint32_t borne = 0u;
+
+	    for (uint32_t i = 0u; i < nb_segments; i++) {
+	        borne += (uint32_t)segments[i].tours * FRONTS_PAR_TOUR;
+
+	        if (fronts_parcourus < borne) {
+	            return i + 1u;
+	        }
+	    }
+	    return nb_segments;
 }
 
 uint32_t trajet_nb_segments(void)
@@ -65,18 +125,18 @@ uint32_t trajet_nb_segments(void)
 uint32_t trajet_dist_x10(void)
 {
     /* À COMPLÉTER */
-    return 0u;
+	return (fronts_parcourus * 10u) / FRONTS_PAR_TOUR;
 }
 
 uint32_t trajet_total_tours(void)
 {
     /* À COMPLÉTER */
-    (void)segments;
-    return 0u;
+	 return tours_total;
 }
 
 bool trajet_fini(void)
 {
     /* À COMPLÉTER */
-    return false;
+	return (fronts_total == 0u) ||
+	           (fronts_parcourus >= fronts_total);
 }

@@ -46,8 +46,9 @@
     .type   crit_entrer, %function
 crit_entrer:
     /* À COMPLÉTER */
-    movs    r0, #0
-    bx      lr
+    mrs     r0, primask
+	cpsid   i
+	bx      lr
     .size   crit_entrer, .-crit_entrer
 
 /* void crit_sortir(uint32_t etat)
@@ -58,5 +59,6 @@ crit_entrer:
     .type   crit_sortir, %function
 crit_sortir:
     /* À COMPLÉTER */
+    msr		primask,r0
     bx      lr
     .size   crit_sortir, .-crit_sortir

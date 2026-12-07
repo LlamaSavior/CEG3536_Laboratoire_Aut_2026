@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "lab3.h"
+#include "lab4.h"
 #include "evq.h"
 
 void telem_init(uint32_t bauds);
@@ -18,7 +19,12 @@ void telem_step(void);                  /* à appeler chaque tick : vide la file
 int  telem_rx(void);                    /* caractère reçu, ou -1                  */
 void telem_entete(void);                /* ligne H,... (E1)                        */
 void telem_trame(const etat_vehicule_t *v, int32_t temp_c_x10,
-                 uint32_t nb_evenements, uint32_t debordements);   /* ligne T,... */
+                 uint32_t nb_evenements, uint32_t debordements,
+				 const env_mesure_t *env, uint32_t i2c_erreurs, uint32_t ticks_perdus,
+				 uint32_t mode_essai, uint32_t segment,
+				 uint32_t dist_x10, uint32_t consigne_rpm,
+				 uint32_t code_defaut, uint32_t evq_max,
+                 uint32_t crit_max_cycles);   /* ligne T,... */
 void telem_evenement(const evq_event_t *e);
 uint32_t telem_pertes(void);            /* caractères refusés (file pleine)       */
 

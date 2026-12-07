@@ -15,4 +15,8 @@ void fsm_traiter(const evq_event_t *e);          /* une transition par événeme
 void fsm_sorties(void);                          /* chaque tick : rampe, DEL, buzzer */
 const etat_vehicule_t *fsm_etat(void);           /* état exposé (télémétrie)    */
 
+void fsm_pwm_regule(uint32_t pwm);
+
+void fsm_initialisation_resultat(uint32_t ok);
+
 #endif /* FSM_H */

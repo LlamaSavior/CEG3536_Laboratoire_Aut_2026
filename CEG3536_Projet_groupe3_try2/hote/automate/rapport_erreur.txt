@@ -1,0 +1,37 @@
+automate.py 1.0 — rapport de verification
+table      : exemple.json  (automate « ventilateur »)
+somme      : 6B6F7E97  (empreinte de la table; reprise dans le code genere)
+etats      : 3 (3 accessibles) — initial : ARRET
+entrees    : 3, par priorite decroissante : SURCHAUFFE, ACQUIT, BOUTON
+sorties    : moteur, alarme
+couples    : 9 (etat accessible, entree) explores; 6 transitions ecrites
+
+TABLE DE TRANSITIONS (ligne = etat, colonne = entree; « . » = rester; « ? » = absente)
+         SURCHAUFFE ACQUIT BOUTON
+  ARRET  ALARME     .      MARCHE
+  MARCHE ALARME     .      ARRET
+  ALARME .          ARRET  MARCHE
+
+SORTIES PAR ETAT
+  ARRET  moteur=0  alarme=0
+  MARCHE moteur=1  alarme=0
+  ALARME moteur=0  alarme=1
+
+CONTROLES
+  determinisme : OK
+  completude   : OK
+  invariant  1 (sortie) : OK     moteur a l'arret hors de MARCHE
+  invariant  2 (sortie) : OK     alarme active implique moteur a l'arret
+  invariant  3 (interdit) : ECHEC  aucune reprise sans acquittement
+  invariant  4 (toujours) : OK     la surchauffe mene toujours a ALARME
+  invariant  5 (retour) : OK     aucun etat piege : ARRET reste atteignable
+  invariant  6 (accessible) : OK     tous les etats sont accessibles
+
+ERREURS ET CONTRE-EXEMPLES
+  1. INVARIANT : « aucune reprise sans acquittement » : transition interdite ALARME --BOUTON--> MARCHE (transition n. 4)
+     contre-exemple : ARRET --SURCHAUFFE--> ALARME --BOUTON--> MARCHE
+     suite d'entrees : SURCHAUFFE BOUTON
+
+RESULTAT : ECHEC — 1 erreur(s), 0 avis
+Portee : la verification porte sur ce modele fini. Elle ne prouve ni le materiel, ni les
+delais reels, ni la traduction des evenements en entrees (fsm.c), qui relevent des essais.
