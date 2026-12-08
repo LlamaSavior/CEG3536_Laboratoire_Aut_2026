@@ -1,0 +1,222 @@
+
+{
+  "nom": "vehicule",
+  "description": "Automate formel du vehicule CEG3536, partie II",
+  
+"entrees": [
+  "ESTOP",
+  "DEFAUT",
+  "THERMIQUE",
+  "OBSTACLE",
+  "FEU",
+  "FIN",
+  "ACQUIT_URGENCE",
+  "ACQUIT_DEFAUT",
+  "ACQUIT_EVENEMENT",
+  "ARRET_USER",
+  "DEMARRER_MANUEL",
+  "DEMARRER_AUTONOME",
+  "CHANGER_MODE",
+  "INITIALISATION"
+],
+  "sorties": [
+  "propulsion_autorisee",
+  "urgence",
+  "defaut",
+  "arret_evenement",
+  "mode_manuel",
+  "mode_autonome"
+],
+
+  "initial": "INIT",
+
+  "etats": {
+  "INIT": {
+    "propulsion_autorisee": 0,
+    "urgence": 0,
+    "defaut": 0,
+    "arret_evenement": 0,
+    "mode_manuel": 0,
+    "mode_autonome": 0
+  },
+  "PRET": {
+    "propulsion_autorisee": 0,
+    "urgence": 0,
+    "defaut": 0,
+    "arret_evenement": 0,
+    "mode_manuel": 0,
+    "mode_autonome": 0
+  },
+  "MANUEL": {
+    "propulsion_autorisee": 1,
+    "urgence": 0,
+    "defaut": 0,
+    "arret_evenement": 0,
+    "mode_manuel": 1,
+    "mode_autonome": 0
+  },
+  "AUTONOME": {
+    "propulsion_autorisee": 1,
+    "urgence": 0,
+    "defaut": 0,
+    "arret_evenement": 0,
+    "mode_manuel": 0,
+    "mode_autonome": 1
+  },
+  "ARRET_EVENEMENT": {
+    "propulsion_autorisee": 0,
+    "urgence": 0,
+    "defaut": 0,
+    "arret_evenement": 1,
+    "mode_manuel": 0,
+    "mode_autonome": 0
+  },
+  "ARRET_URGENCE": {
+    "propulsion_autorisee": 0,
+    "urgence": 1,
+    "defaut": 0,
+    "arret_evenement": 0,
+    "mode_manuel": 0,
+    "mode_autonome": 0
+  },
+  "DEFAUT": {
+    "propulsion_autorisee": 0,
+    "urgence": 0,
+    "defaut": 1,
+    "arret_evenement": 0,
+    "mode_manuel": 0,
+    "mode_autonome": 0
+  }
+},
+
+  "transitions": [
+    {
+    "de": "*",
+    "sur": "*",
+    "vers": "="
+  },
+  {
+    "de": ["INIT", "PRET", "MANUEL", "AUTONOME", "ARRET_EVENEMENT", "ARRET_URGENCE", "DEFAUT"],
+    "sur": "ESTOP",
+    "vers": "ARRET_URGENCE"
+  },
+  {
+    "de": ["INIT", "PRET", "MANUEL", "AUTONOME", "ARRET_EVENEMENT"],
+    "sur": "DEFAUT",
+    "vers": "DEFAUT"
+  },
+  {
+    "de": ["INIT", "PRET", "MANUEL", "AUTONOME"],
+    "sur": "THERMIQUE",
+    "vers": "ARRET_EVENEMENT"
+  },
+  {
+    "de": ["MANUEL", "AUTONOME"],
+    "sur": "OBSTACLE",
+    "vers": "ARRET_EVENEMENT"
+  },
+  {
+    "de": "AUTONOME",
+    "sur": "FEU",
+    "vers": "ARRET_EVENEMENT"
+  },
+  {
+    "de": "AUTONOME",
+    "sur": "FIN",
+    "vers": "PRET"
+  },
+  {
+    "de": "ARRET_URGENCE",
+    "sur": "ACQUIT_URGENCE",
+    "vers": "PRET"
+  },
+  {
+    "de": "DEFAUT",
+    "sur": "ACQUIT_DEFAUT",
+    "vers": "PRET"
+  },
+  {
+    "de": "ARRET_EVENEMENT",
+    "sur": "ACQUIT_EVENEMENT",
+    "vers": "PRET"
+  },
+  {
+    "de": ["MANUEL", "AUTONOME"],
+    "sur": "ARRET_USER",
+    "vers": "PRET"
+  },
+  {
+    "de": "PRET",
+    "sur": "DEMARRER_MANUEL",
+    "vers": "MANUEL"
+  },
+  {
+    "de": "PRET",
+    "sur": "DEMARRER_AUTONOME",
+    "vers": "AUTONOME"
+  },
+  {
+    "de": "MANUEL",
+    "sur": "CHANGER_MODE",
+    "vers": "AUTONOME"
+  },
+  {
+    "de": "AUTONOME",
+    "sur": "CHANGER_MODE",
+    "vers": "MANUEL"
+  },
+  {
+    "de": "INIT",
+    "sur": "INITIALISATION",
+    "vers": "PRET"
+  }
+  ],
+  "invariants": [
+  {
+  "type": "sortie",
+  "etats": ["MANUEL"],
+  "sortie": "propulsion_autorisee",
+  "valeur": 1
+},
+{
+  "type": "sortie",
+  "etats": ["AUTONOME"],
+  "sortie": "propulsion_autorisee",
+  "valeur": 1
+},
+{
+  "type": "sortie",
+  "etats": ["ARRET_URGENCE"],
+  "sortie": "urgence",
+  "valeur": 1
+},
+{
+  "type": "sortie",
+  "etats": ["DEFAUT"],
+  "sortie": "defaut",
+  "valeur": 1
+},
+{
+  "type": "sortie",
+  "etats": ["ARRET_EVENEMENT"],
+  "sortie": "arret_evenement",
+  "valeur": 1
+},
+  {
+    "type": "accessible",
+    "etats": [
+      "INIT",
+      "PRET",
+      "MANUEL",
+      "AUTONOME",
+      "ARRET_EVENEMENT",
+      "ARRET_URGENCE",
+      "DEFAUT"
+    ]
+  },
+  {
+    "type": "retour",
+    "vers": "PRET"
+  }
+]
+}
